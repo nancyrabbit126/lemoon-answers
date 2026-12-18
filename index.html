@@ -70,6 +70,18 @@ main{width:min(100%,calc((100svh - env(safe-area-inset-top) - env(safe-area-inse
 @media(max-width:370px){.check{top:79%}nav{top:92.5%;gap:3cqw}#choose .inside{padding-block:1cqw}#bio{line-height:1.55}#hint{line-height:1.45}}
 @media(orientation:landscape) and (max-height:550px){main{min-width:330px}body{align-items:center}}
 @supports not (width:1cqw){main{width:min(100%,430px)}.toy{width:140px;height:140px}.squares{width:9px;height:9px}.tag{font-size:13px}h1,#number h1,h2{font-size:18px}.arrow{font-size:34px}.primary{font-size:18px}#digits span{font-size:32px;width:45px}textarea{font-size:16px;height:75px;line-height:25px}#bio,#hint,.counter{font-size:13px}#number .inside{font-size:15px}}
+#result .primary{width:40%;left:8%;font-size:4.3cqw}
+#result #shot{left:52%;background:white;color:var(--ink);border:1px solid;box-shadow:none}
+#viewer{position:fixed;inset:0;background:white;z-index:100;display:flex;flex-direction:column;text-align:center;overflow:auto;outline:none}
+#slot{flex:1;min-height:0;overflow:hidden}
+#slot #card{position:static;width:100%;height:100%;object-fit:contain;display:block}
+#tools{padding:8px 8px max(12px,env(safe-area-inset-bottom));font-size:14px}
+#tools p{margin:6px auto;max-width:26em}
+#tools button,#tools a{display:inline-block;padding:11px 13px;margin:3px;border:1px solid}
+#tools #zoom,#tools #dl{background:var(--ink);color:var(--cream)}
+#address{display:block;width:90%;max-width:420px;margin:4px auto;font-size:16px;user-select:text;-webkit-user-select:text}
+#viewer.full #tools{display:none}
+@media(orientation:landscape) and (max-height:510px){#viewer{flex-direction:row}#tools{width:50%;overflow:auto}}
 </style></head><body>
 <main><div id="toast" hidden role="status"></div>
 <header><button id="brand" aria-label="返回首页"><img src="logo.png" alt="Lemoon Land"></button><button class="back" hidden aria-label="返回"><svg viewBox="0 0 24 24"><path d="m15 4-8 8 8 8" fill="none" stroke="currentColor" stroke-width="3"/></svg></button><button id="sound" aria-label="背景音乐"><svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="waves" d="M15 8q4 4 0 8M18 5q7 7 0 14"/><path class="cross" d="m16 9 6 6m0-6-6 6"/></g></svg></button></header>
@@ -83,9 +95,9 @@ main{width:min(100%,calc((100svh - env(safe-area-inset-top) - env(safe-area-inse
 <div style="width:96%"><textarea id="ask" maxlength="60" placeholder="在这里写下你的问题……" aria-label="你的问题"></textarea><p class="counter">0 / 60</p></div></div><button class="primary">我想好啦</button></section>
 <section id="number" hidden><div class="inside"><div class="eyebrow">CHOOSE A PAGE</div><h1>现在，闭上眼睛。</h1><p>在心里默念三遍你的问题，<br>然后，想一个数字。</p><label id="digits"><span>0</span><span>0</span><span>0</span><input id="num" type="text" maxlength="3" inputmode="numeric" autocomplete="off" aria-label="页码 1 到 200" enterkeyhint="go"></label><p id="range" role="status">请输入 1～200 之间的整数</p></div><button class="primary">翻开这一页</button></section>
 <section id="turn" hidden><div id="wait"><strong></strong><p></p></div></section>
-<section id="result" hidden><canvas id="card" width="1080" height="1440" role="img"></canvas><label class="check"><input id="include" type="checkbox">在图片中显示我的问题</label><button class="primary">保存这一页</button><nav><button>听听其他朋友怎么说</button>│<button>再问一个问题</button></nav></section>
+<section id="result" hidden><canvas id="card" width="1080" height="1440" role="img"></canvas><label class="check"><input id="include" type="checkbox">在图片中显示我的问题</label><button class="primary">保存这一页</button><button class="primary" id="shot">大图截图</button><nav><button>听听其他朋友怎么说</button>│<button>再问一个问题</button></nav></section>
 </main>
-<dialog><img alt="答案分享卡"><p>长按或右键图片也可保存</p><button>关闭</button><a download="乐梦之境.png">下载图片</a></dialog>
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-label="答案大图，轻触大图返回" tabindex="-1"><div id="slot"></div><div id="tools"><button id="closeView">返回</button><button id="zoom">大图截图</button><a hidden id="dl">下载原图</a><button hidden id="send">系统分享</button><p id="note" role="status"></p><button id="copy">复制答案链接（不含问题）</button><input readonly hidden id="address" aria-label="答案链接"></div></div>
 <audio src="song.mp3" loop preload="none" playsinline></audio>
 <script src="words.js"></script><script>
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
@@ -164,7 +176,7 @@ function show(id){
  display(who)
  }
  if(id==='question'||id==='number')warm(4)
- if(id==='result')render().catch(()=>tip('请检查网络后重试'))
+ if(id==='result')refresh()
  window.scrollTo(0,0)
 }
 function navigate(id){show(id);flip()}
@@ -216,7 +228,7 @@ function lines(ctx,s,max){
  if(line)list.push(line);return list
 }
 async function render(){
- await Promise.all([fetchSheet(map[who][0]),fetchSheet(4),logo.decode()])
+ await Promise.all([fetchSheet(map[who][0]),fetchSheet(4),logo.decode?logo.decode():Promise.resolve()])
  if(mode!=='result')return
  const c=card.getContext('2d'),ans=answers[page-1][who]
  c.drawImage(sheets[4],0,0,1080,1440);c.save();c.translate(540,720);c.rotate(-.063);c.translate(0,-720)
@@ -238,67 +250,72 @@ async function render(){
  rows.forEach((l,i)=>c.fillText(l,0,y+i*76));c.restore()
  card.setAttribute('aria-label','第'+page+'页，'+ans)
 }
-check.onchange=()=>render().catch(()=>tip("请检查网络后重试"))
-const dialog=$('dialog'),preview=$('dialog img'),download=$('dialog a')
-const closePreview=$('dialog button'),msg=$('dialog p')
-const isWX=/MicroMessenger/i.test(navigator.userAgent||'')
-const shareBtn=document.createElement('button'),bigBtn=document.createElement('button')
-shareBtn.textContent='系统分享';shareBtn.hidden=true
-bigBtn.textContent='大图截图'
-dialog.append(shareBtn,bigBtn)
-const style=document.createElement('style')
-style.textContent=`
-dialog{padding:10px 6px;max-height:96vh;max-height:96dvh;font-size:14px}
-dialog img{-webkit-touch-callout:default!important;pointer-events:auto;user-select:auto;max-height:63vh;max-height:63dvh;object-fit:contain}
-dialog p{font-size:13px;font-weight:500;padding:6px 4px}
-dialog button,dialog a{padding:10px 8px}
-dialog.big{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:none;margin:0;padding:0;overflow:hidden;background:white}
-dialog.big img{width:100%;height:100%;max-height:none;cursor:zoom-out}
-dialog.big>:not(img){display:none!important}
-`
-document.head.append(style)
-let file,url,exporting=false
-function cleanPreview(){
- dialog.classList.remove('big')
- if(url){const old=url;setTimeout(()=>URL.revokeObjectURL(old),60000)}
- url=null;file=null;download.removeAttribute('href');preview.removeAttribute('src')
+const view=$('#viewer'),box=$('#slot'),note=$('#note'),dl=$('#dl'),send=$('#send'),linkBox=$('#address')
+const wx=/MicroMessenger/i.test(navigator.userAgent)
+let seq=0, ready=false, photo, objectURL, lastFocus
+function refresh(){
+ const n=++seq
+ ready=false;card.style.visibility='hidden'
+ render().then(()=>{if(n===seq&&mode==='result'){ready=true;card.style.visibility='visible'}}).catch(()=>{if(n===seq)tip('图片加载失败，请点击保存重试')})
 }
-function closeCard(){if(dialog.close)dialog.close();else{dialog.removeAttribute('open');cleanPreview()}}
-closePreview.onclick=closeCard
-dialog.onclose=cleanPreview
-dialog.onclick=e=>{if(e.target===dialog)closeCard()}
-bigBtn.onclick=()=>dialog.classList.add('big')
-preview.onclick=()=>dialog.classList.remove('big')
-dialog.oncancel=e=>{if(dialog.classList.contains('big')){e.preventDefault();dialog.classList.remove('big')}}
-shareBtn.onclick=async()=>{
- try{await navigator.share({files:[file]})}
- catch(e){if(e.name!=='AbortError')msg.textContent='系统分享不可用，请试试大图截图。'}
+check.onchange=()=>{
+ if(check.checked&&!ask.value.trim()){
+  ask.value=(window.prompt('链接不含原问题，请重新填写（最多60字）')||'').trim().slice(0,60)
+  ask.oninput();check.checked=!!ask.value
+ }
+ refresh()
 }
-$('#result .primary').onclick=async()=>{
- if(exporting)return
- exporting=true
- try{
-  await render()
-  if(mode!=='result')return
-  const jpeg=card.toDataURL('image/jpeg',.95)
-  if(!jpeg.startsWith('data:image/'))throw Error('invalid image')
-  const png=await new Promise(resolve=>card.toBlob(resolve,'image/png'))
-  if(mode!=='result')return
-  const filename='乐梦之境-'+pad(page)+'.png'
-  preview.src=jpeg
-  shareBtn.hidden=true
-  download.hidden=isWX||!png
-  if(png){
-   if(!isWX){url=URL.createObjectURL(png);download.href=url;download.download=filename}
-   try{
-    file=new File([png],filename,{type:'image/png'})
-    shareBtn.hidden=!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}))
-   }catch{}
+function dismiss(){
+ if(view.hidden)return
+ ++seq;view.hidden=true;$('#result').prepend(card);document.body.style.overflow=''
+ $('main').removeAttribute('inert')
+ if(objectURL){const old=objectURL;setTimeout(()=>URL.revokeObjectURL(old),60000)}
+ objectURL=null;photo=null;dl.removeAttribute('href')
+ lastFocus?.focus({preventScroll:true})
+}
+function openView(big){
+ if(!ready){refresh();tip('正在载入答案，请在图片出现后再点一次');return}
+ lastFocus=document.activeElement
+ const n=++seq
+ box.append(card);view.hidden=false;view.classList.toggle('full',big)
+ document.body.style.overflow='hidden';$('main').setAttribute('inert','')
+ linkBox.hidden=dl.hidden=send.hidden=true
+ view.focus({preventScroll:true})
+ if(big)return
+ note.textContent=wx?'微信内请点「大图截图」，用手机系统截图，轻触大图返回。':'正在准备原图，也可以点「大图截图」后用手机截图。'
+ if(wx&&!(navigator.canShare&&navigator.share))return
+ const fail=()=>{if(n===seq)note.textContent='原图暂不可用，请点「大图截图」后用手机截图。'}
+ const timeout=setTimeout(fail,6000)
+ try{card.toBlob(blob=>{
+  clearTimeout(timeout)
+  if(n!==seq)return
+  if(!blob)return fail()
+  const name='乐梦之境-'+pad(page)+'.png'
+  if(!wx){
+   try{objectURL=URL.createObjectURL(blob);dl.href=objectURL;dl.download=name;dl.hidden=false
+    note.textContent='下载原图后可在浏览器下载记录中查看。'}catch{fail()}
   }
-  msg.textContent=isWX?'长按图片保存。若失败，点「大图截图」后用手机截图，轻触图片返回。':'可长按图片保存，或点「大图截图」后截图。轻触大图返回。'
-  if(dialog.showModal){if(!dialog.open)dialog.showModal()}else dialog.setAttribute('open','')
- }catch{tip('图片尚未就绪，请稍后重试')}
- finally{exporting=false}
+  try{photo=new File([blob],name,{type:'image/png'})
+   send.hidden=!(navigator.share&&navigator.canShare?.({files:[photo]}))
+  }catch{}
+ },'image/png')}catch{clearTimeout(timeout);fail()}
+}
+$('#result .primary').onclick=()=>openView(false)
+$('#shot').onclick=()=>openView(true)
+$('#zoom').onclick=()=>view.classList.add('full')
+$('#closeView').onclick=dismiss
+view.onclick=e=>{if(e.target!==$('#zoom')&&view.classList.contains('full'))dismiss()}
+document.addEventListener('keydown',e=>{if(!view.hidden&&e.key==='Escape')dismiss()})
+send.onclick=async()=>{try{await navigator.share({files:[photo]})}catch(e){if(e.name!=='AbortError')note.textContent='请改用大图截图。'}}
+$('#copy').onclick=async()=>{
+ linkBox.value=location.origin+location.pathname+'#card='+who+'-'+page
+ linkBox.hidden=false
+ try{await navigator.clipboard.writeText(linkBox.value);note.textContent='已复制，请粘贴到手机浏览器下载。链接不含问题。'}
+ catch{linkBox.focus();linkBox.select();note.textContent='请长按复制下方链接，在浏览器打开。链接不含问题。'}
+}
+const deep=/^#card=(\d{1,2})-(\d{1,3})$/.exec(location.hash)
+if(deep&&+deep[1]<12&&+deep[2]>=1&&+deep[2]<=200){
+ who=+deep[1];page=+deep[2];num.value=String(page);num.oninput();check.checked=false;ask.value='';show('result')
 }
 document.querySelectorAll('.inside h1,.inside p,.inside .eyebrow,#digits,h2').forEach(el=>el.classList.add('ink'))
 
