@@ -82,6 +82,8 @@ main{width:min(100%,calc((100svh - env(safe-area-inset-top) - env(safe-area-inse
 #address{display:block;width:90%;max-width:420px;margin:4px auto;font-size:16px;user-select:text;-webkit-user-select:text}
 #viewer.full #tools{display:none}
 @media(orientation:landscape) and (max-height:510px){#viewer{flex-direction:row}#tools{width:50%;overflow:auto}}
+#slot{position:relative}
+#slot img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:auto;-webkit-touch-callout:default;touch-action:auto;user-select:auto;-webkit-user-select:auto}
 </style></head><body>
 <main><div id="toast" hidden role="status"></div>
 <header><button id="brand" aria-label="返回首页"><img src="logo.png" alt="Lemoon Land"></button><button class="back" hidden aria-label="返回"><svg viewBox="0 0 24 24"><path d="m15 4-8 8 8 8" fill="none" stroke="currentColor" stroke-width="3"/></svg></button><button id="sound" aria-label="背景音乐"><svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="waves" d="M15 8q4 4 0 8M18 5q7 7 0 14"/><path class="cross" d="m16 9 6 6m0-6-6 6"/></g></svg></button></header>
@@ -97,7 +99,7 @@ main{width:min(100%,calc((100svh - env(safe-area-inset-top) - env(safe-area-inse
 <section id="turn" hidden><div id="wait"><strong></strong><p></p></div></section>
 <section id="result" hidden><canvas id="card" width="1080" height="1440" role="img"></canvas><label class="check"><input id="include" type="checkbox">在图片中显示我的问题</label><button class="primary">保存这一页</button><button class="primary" id="shot">大图截图</button><nav><button>听听其他朋友怎么说</button>│<button>再问一个问题</button></nav></section>
 </main>
-<div id="viewer" hidden role="dialog" aria-modal="true" aria-label="答案大图，轻触大图返回" tabindex="-1"><div id="slot"></div><div id="tools"><button id="closeView">返回</button><button id="zoom">大图截图</button><a hidden id="dl">下载原图</a><button hidden id="send">系统分享</button><p id="note" role="status"></p><button id="copy">复制答案链接（不含问题）</button><input readonly hidden id="address" aria-label="答案链接"></div></div>
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-label="答案大图，轻触大图返回" tabindex="-1"><div id="slot"></div><div id="tools"><button id="closeView">返回</button><button id="zoom">大图截图</button><a hidden id="dl">下载原图</a><button hidden id="send">系统分享</button><p id="pressHint" role="status"></p><p id="note" role="status"></p><button id="copy">复制答案链接（不含问题）</button><input readonly hidden id="address" aria-label="答案链接"></div></div>
 <audio src="song.mp3" loop preload="none" playsinline></audio>
 <script src="words.js"></script><script>
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
@@ -253,10 +255,48 @@ async function render(){
 const view=$('#viewer'),box=$('#slot'),note=$('#note'),dl=$('#dl'),send=$('#send'),linkBox=$('#address')
 const wx=/MicroMessenger/i.test(navigator.userAgent)
 let seq=0, ready=false, photo, objectURL, lastFocus
+let revision=0,poster=null,pressAt=0,slow=false
+const hint=$('#pressHint')
+function syncImage(){
+ if(view.hidden)return
+ if(poster){
+  if(poster.parentNode!==box)box.append(poster)
+  hint.textContent='长按图片保存到手机。若保存失败，请点「大图截图」后用手机截图，轻触大图返回。'
+ }else hint.textContent=slow?'图片暂未就绪，请点「大图截图」后用手机截图。':'正在准备可长按保存的图片，也可以直接截图。'
+}
+function prepareImage(n){
+ const valid=()=>n===revision
+ const fail=()=>{if(valid()&&!poster){slow=true;syncImage()}}
+ const timeout=setTimeout(fail,6000)
+ try{card.toBlob(blob=>{
+  if(!valid())return
+  if(!blob)return fail()
+  try{
+   const reader=new FileReader()
+   reader.onerror=fail
+   reader.onload=()=>{
+    if(!valid())return
+    const img=new Image()
+    img.alt='答案分享卡，长按图片保存'
+    img.onload=()=>{
+     if(!valid())return
+     clearTimeout(timeout);poster=img;syncImage()
+    }
+    img.onerror=fail
+    img.src=reader.result
+   }
+   reader.readAsDataURL(blob)
+  }catch{fail()}
+ },'image/jpeg',0.94)}catch{fail()}
+}
+box.addEventListener('touchstart',()=>{pressAt=Date.now()},{passive:true})
+box.addEventListener('touchend',()=>{if(Date.now()-pressAt<350)pressAt=0},{passive:true})
 function refresh(){
+ const rev=++revision
+ poster?.remove();poster=null;slow=false
  const n=++seq
  ready=false;card.style.visibility='hidden'
- render().then(()=>{if(n===seq&&mode==='result'){ready=true;card.style.visibility='visible'}}).catch(()=>{if(n===seq)tip('图片加载失败，请点击保存重试')})
+ render().then(()=>{if(n===seq&&mode==='result'){ready=true;card.style.visibility='visible';prepareImage(rev)}}).catch(()=>{if(n===seq)tip('图片加载失败，请点击保存重试')})
 }
 check.onchange=()=>{
  if(check.checked&&!ask.value.trim()){
@@ -281,10 +321,10 @@ function openView(big){
  document.body.style.overflow='hidden';$('main').setAttribute('inert','')
  linkBox.hidden=dl.hidden=send.hidden=true
  view.focus({preventScroll:true})
+ pressAt=0;note.textContent='';syncImage()
  if(big)return
- note.textContent=wx?'微信内请点「大图截图」，用手机系统截图，轻触大图返回。':'正在准备原图，也可以点「大图截图」后用手机截图。'
  if(wx&&!(navigator.canShare&&navigator.share))return
- const fail=()=>{if(n===seq)note.textContent='原图暂不可用，请点「大图截图」后用手机截图。'}
+ const fail=()=>{if(n===seq)note.textContent='原图下载暂不可用。'}
  const timeout=setTimeout(fail,6000)
  try{card.toBlob(blob=>{
   clearTimeout(timeout)
@@ -304,7 +344,7 @@ $('#result .primary').onclick=()=>openView(false)
 $('#shot').onclick=()=>openView(true)
 $('#zoom').onclick=()=>view.classList.add('full')
 $('#closeView').onclick=dismiss
-view.onclick=e=>{if(e.target!==$('#zoom')&&view.classList.contains('full'))dismiss()}
+view.onclick=e=>{if(pressAt&&Date.now()-pressAt>=350){pressAt=0;return}if(e.target!==$('#zoom')&&view.classList.contains('full'))dismiss()}
 document.addEventListener('keydown',e=>{if(!view.hidden&&e.key==='Escape')dismiss()})
 send.onclick=async()=>{try{await navigator.share({files:[photo]})}catch(e){if(e.name!=='AbortError')note.textContent='请改用大图截图。'}}
 $('#copy').onclick=async()=>{
